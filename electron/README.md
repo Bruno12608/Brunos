@@ -37,4 +37,29 @@ Running Kino as a desktop app lets **VTM GO**, **VRT MAX**, **VTM Nieuws**, and 
    KINO_APP_URL=https://ais-pre-la3wy3s45ijeslwigif5p2-1054326964576.europe-west2.run.app npx electron electron/main.cjs
    ```
 
-Once launched, open the **TV** tab inside Kino Desktop and click **VTM GO Live**, **VTM Nieuws**, or **VRT MAX** — it loads directly inside Kino's window below the top bar and remembers your login.
+Once launched, open the **TV** tab inside Kino Desktop and click **VTM Live**, **VRT NWS Live**, or **VRT 1 Live** — it loads directly inside Kino's window below the top bar and remembers your login.
+
+## Enabling Production Widevine DRM (Castlabs EVS VMP Signing on macOS)
+
+VTM GO and VRT MAX enforce **Verified Media Path (VMP)** signing (otherwise you see `Error code: 1002.6007`). Sign your local Castlabs Electron binary once with Castlabs EVS:
+
+1. Create a Python virtual environment and install `castlabs-evs`:
+   ```bash
+   python3 -m venv ~/.evs
+   ~/.evs/bin/pip install castlabs-evs
+   ```
+2. Create a free Castlabs EVS account and confirm the code sent to your email:
+   ```bash
+   ~/.evs/bin/python -m castlabs_evs.account signup
+   ~/.evs/bin/python -m castlabs_evs.account confirm-signup
+   ```
+3. Inside your Kino project folder (after installing `castlabs/electron-releases#v45.5.0+wvcus`), sign `Electron.app`:
+   ```bash
+   ~/.evs/bin/python -m castlabs_evs.vmp sign-pkg node_modules/electron/dist/Electron.app
+   ```
+4. Launch Kino Desktop normally:
+   ```bash
+   npm run desktop
+   ```
+
+*(If you reinstall or upgrade Electron later, re-run step 3.)*

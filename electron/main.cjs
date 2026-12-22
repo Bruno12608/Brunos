@@ -59,12 +59,17 @@ function isLoginOrAuthUrl(rawUrl) {
   }
 }
 
-const THEATER_INJECT_SCRIPT = `
+function buildTheaterScript(options = {}) {
+  const autoSelectJson = JSON.stringify(String(options.autoSelect || '').trim());
+  const autoPlayFlag = options.autoPlay ? 'true' : 'false';
+  return `
 (() => {
   const STYLE_ID = '__kino-theater-style';
   const PLAYER_ATTR = 'data-kino-player';
   const ANCESTOR_ATTR = 'data-kino-ancestor';
   const MAX_WAIT_MS = 25000;
+  const AUTO_SELECT = ${autoSelectJson};
+  const AUTO_PLAY = ${autoPlayFlag};
 
   if (window.__kinoTheaterCleanup) {
     window.__kinoTheaterCleanup();
@@ -73,6 +78,8 @@ const THEATER_INJECT_SCRIPT = `
   let stopped = false;
   let timer = null;
   let observer = null;
+  let autoSelectDone = !AUTO_SELECT;
+  let autoPlayDone = !AUTO_PLAY;
   const startedAt = Date.now();
 
   function isVisible(el) {
@@ -82,11 +89,10 @@ const THEATER_INJECT_SCRIPT = `
       return false;
     }
     const r = el.getBoundingClientRect();
-    return r.width > 120 && r.height > 80;
+    return r.width > 40 && r.height > 20;
   }
 
   function hasBlockingDialog() {
-    // Keep page untouched while signing in or accepting cookie consent
     const pwd = document.querySelector('input[type="password"]');
     if (pwd && pwd.offsetParent !== null) return true;
 
@@ -101,6 +107,68 @@ const THEATER_INJECT_SCRIPT = `
     for (const sel of consentSelectors) {
       const el = document.querySelector(sel);
       if (el && isVisible(el)) return true;
+    }
+    return false;
+  }
+
+  function tryAutoSelectChannel() {
+    if (autoSelectDone || !AUTO_SELECT) return false;
+    const target = AUTO_SELECT.toLowerCase();
+    const candidates = Array.from(document.querySelectorAll('a, button, [role="button"]'));
+    let best = null;
+    let bestScore = 0;
+
+    for (const el of candidates) {
+      if (!isVisible(el)) continue;
+      if (el.closest('header, nav, footer')) continue;
+      const text = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+      const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+      const combined = text + ' ' + aria;
+      if (!combined.includes(target)) continue;
+
+      const hasLive = combined.includes('live') ? 10 : 0;
+      const shortBonus = text.length < 120 ? 3 : 0;
+      const exactBonus = aria === target || text.startsWith(target) ? 5 : 0;
+      const score = 1 + hasLive + shortBonus + exactBonus;
+      if (score > bestScore) {
+        best = el;
+        bestScore = score;
+      }
+    }
+
+    if (best) {
+      autoSelectDone = true;
+      best.click();
+      return true;
+    }
+    return false;
+  }
+
+  function tryAutoPlayLatest() {
+    if (autoPlayDone || !AUTO_PLAY) return false;
+    if (findBestVideo()) {
+      autoPlayDone = true;
+      return false;
+    }
+    const candidates = Array.from(document.querySelectorAll('main a, main button, a, button'));
+    const playPattern = /^(kijk|speel af|bekijk|play|live kijken|kijk nu|herbekijk|kijk live)\\b/i;
+    for (const el of candidates) {
+      if (!isVisible(el)) continue;
+      if (el.closest('header, nav, footer')) continue;
+      const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+      const aria = (el.getAttribute('aria-label') || '').trim();
+      if (playPattern.test(text) || playPattern.test(aria)) {
+        autoPlayDone = true;
+        el.click();
+        return true;
+      }
+    }
+    // Fallback: click the first visible episode link on an A-Z news show page
+    const epLink = document.querySelector('a[href*="/a-z/vrt-nws-journaal/"]');
+    if (epLink && isVisible(epLink) && !epLink.closest('header, nav, footer')) {
+      autoPlayDone = true;
+      epLink.click();
+      return true;
     }
     return false;
   }
@@ -250,9 +318,16 @@ const THEATER_INJECT_SCRIPT = `
       return;
     }
 
+    if (!autoSelectDone) {
+      tryAutoSelectChannel();
+      return;
+    }
+    if (!autoPlayDone) {
+      tryAutoPlayLatest();
+    }
+
     const video = findBestVideo();
     if (!video) {
-      // Never leave a black overlay active when no live video is actually rendering
       document.documentElement.classList.remove('__kino-theater-on');
       clearMarks();
       if (Date.now() - startedAt > MAX_WAIT_MS) {
@@ -313,6 +388,7 @@ const THEATER_INJECT_SCRIPT = `
   timer = setInterval(applyTheater, 700);
 })();
 `;
+}
 
 const THEATER_CLEANUP_SCRIPT = `
 if (window.__kinoTheaterCleanup) {
@@ -323,6 +399,8 @@ if (window.__kinoTheaterCleanup) {
 let mainWindow = null;
 let tvView = null;
 let tvTheaterMode = true;
+let tvAutoSelect = '';
+let tvAutoPlay = false;
 
 function layoutTvView() {
   if (!mainWindow || !tvView) return;
@@ -342,7 +420,11 @@ function applyTheaterStateToView() {
     tvView.webContents.executeJavaScript(THEATER_CLEANUP_SCRIPT).catch(() => {});
     return;
   }
-  tvView.webContents.executeJavaScript(THEATER_INJECT_SCRIPT).catch(() => {});
+  const script = buildTheaterScript({ autoSelect: tvAutoSelect, autoPlay: tvAutoPlay });
+  tvView.webContents.executeJavaScript(script).catch(() => {});
+  // Clear one-shot auto-click instructions after first navigation starts
+  tvAutoSelect = '';
+  tvAutoPlay = false;
 }
 
 function closeTvView() {
@@ -393,6 +475,8 @@ function openTvView(targetUrl, options = {}) {
   }
 
   tvTheaterMode = options?.theater !== false;
+  tvAutoSelect = typeof options?.autoSelect === 'string' ? options.autoSelect.trim().slice(0, 60) : '';
+  tvAutoPlay = Boolean(options?.autoPlay);
 
   if (!tvView) {
     const tvSession = session.fromPartition(TV_PARTITION, { cache: true });

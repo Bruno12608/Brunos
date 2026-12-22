@@ -39,6 +39,8 @@ interface DesktopTvService {
   network: 'VTM GO' | 'VRT MAX';
   subtitle: string;
   url: string;
+  autoSelect?: string;
+  autoPlay?: boolean;
   tone: [string, string];
   monogram: string;
 }
@@ -91,10 +93,11 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
   },
   {
     id: 'vrt-nws',
-    name: 'VRT NWS Live',
+    name: 'VRT NWS Journaal',
     network: 'VRT MAX',
-    subtitle: 'Direct live news bulletins & press briefings',
-    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt-nws/',
+    subtitle: 'Latest Journaal & live bulletins (auto-plays broadcast)',
+    url: 'https://www.vrt.be/vrtmax/a-z/vrt-nws-journaal/',
+    autoPlay: true,
     tone: ['#2B181C', '#0D080A'],
     monogram: 'NWS',
   },
@@ -102,8 +105,9 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     id: 'vrt-1',
     name: 'VRT 1 Live',
     network: 'VRT MAX',
-    subtitle: 'Direct VRT 1 live broadcasts & Journaal',
-    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt1/',
+    subtitle: 'Direct VRT 1 live stream & Journaal',
+    url: 'https://www.vrt.be/vrtmax/kijk/',
+    autoSelect: 'VRT 1',
     tone: ['#15252D', '#070C0F'],
     monogram: '1',
   },
@@ -111,8 +115,9 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     id: 'vrt-canvas',
     name: 'VRT Canvas Live',
     network: 'VRT MAX',
-    subtitle: 'Direct Canvas live documentaries & current affairs',
-    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt-canvas/',
+    subtitle: 'Direct Canvas live stream & current affairs',
+    url: 'https://www.vrt.be/vrtmax/kijk/',
+    autoSelect: 'VRT CANVAS',
     tone: ['#1E222E', '#090A0F'],
     monogram: 'C',
   },
@@ -121,7 +126,8 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     name: 'Sporza Live',
     network: 'VRT MAX',
     subtitle: 'Direct live Belgian cycling, football & sports',
-    url: 'https://www.vrt.be/vrtmax/livestream/video/sporza/',
+    url: 'https://www.vrt.be/vrtmax/kijk/',
+    autoSelect: 'Sporza',
     tone: ['#16291D', '#070E0A'],
     monogram: 'S',
   },
@@ -130,7 +136,8 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     name: 'Ketnet Live',
     network: 'VRT MAX',
     subtitle: 'Direct Ketnet live broadcast stream',
-    url: 'https://www.vrt.be/vrtmax/livestream/video/ketnet/',
+    url: 'https://www.vrt.be/vrtmax/kijk/',
+    autoSelect: 'Ketnet',
     tone: ['#262314', '#0B0A06'],
     monogram: 'K',
   },
@@ -187,36 +194,6 @@ const LIVE_TV_CHANNELS: TvChannel[] = [
     streamUrl: 'https://d1hz1p2gea2zy4.cloudfront.net/live/rmgtv/RMG-TRENDSZNL-LIVE/index.m3u8',
     tone: ['#14212F', '#070B11'],
     monogram: 'Z',
-  },
-  {
-    id: 'bx1',
-    name: 'BX1 Brussels',
-    group: 'Belgium TV',
-    category: 'Regional News',
-    tagline: 'Live Brussels news, city debates, culture, and local sports.',
-    streamUrl: 'https://dlgt0tdl2hpq3.cloudfront.net/rtbf/clr-rtbf/7ec67c8d/index.m3u8',
-    tone: ['#2A181E', '#0D080A'],
-    monogram: 'BX1',
-  },
-  {
-    id: 'telesambre',
-    name: 'Télésambre',
-    group: 'Belgium TV',
-    category: 'Regional TV',
-    tagline: 'Live Belgian regional television from Charleroi and Hainaut.',
-    streamUrl: 'https://dlgt0tdl2hpq3.cloudfront.net/rtbf/clr-rtbf/2f00284b/index.m3u8',
-    tone: ['#1D222E', '#080A0F'],
-    monogram: 'TS',
-  },
-  {
-    id: 'bouke',
-    name: 'Bouke',
-    group: 'Belgium TV',
-    category: 'Regional TV',
-    tagline: 'Live Belgian community news, magazines, and local events.',
-    streamUrl: 'https://dlgt0tdl2hpq3.cloudfront.net/rtbf/clr-rtbf/e1ccc6aa/index.m3u8',
-    tone: ['#1E2820', '#090D0A'],
-    monogram: 'BK',
   },
   {
     id: 'matele',
@@ -382,11 +359,11 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
 
   const handleOpenDesktopService = async (service: DesktopTvService) => {
     if (desktopBridge) {
-      if (desktopBridge.openTvAppWindow) {
-        await desktopBridge.openTvAppWindow(service.url);
-      } else {
-        await desktopBridge.openTvView(service.url, { theater: true });
-      }
+      await desktopBridge.openTvView(service.url, {
+        theater: true,
+        autoSelect: service.autoSelect,
+        autoPlay: service.autoPlay,
+      });
       return;
     }
     setShowDesktopGuide(true);
@@ -661,8 +638,8 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
             </h2>
             <p className="text-xs text-[#8A93A2]">
               {desktopBridge
-                ? 'Opens each live stream in a borderless app window (no browser tabs) with full Widevine DRM & permanent login.'
-                : 'Sign in once and watch VTM GO, VTM Nieuws, and VRT MAX via Kino Desktop with full Widevine DRM.'}
+                ? 'Opens each live stream inside Kino Desktop (VMP-sign Electron via Castlabs EVS for VTM GO & VRT MAX DRM).'
+                : 'Sign in once and watch VTM GO, VTM Nieuws, and VRT MAX inside Kino Desktop (requires Castlabs EVS VMP signing).'}
             </p>
           </div>
           {!desktopBridge && (

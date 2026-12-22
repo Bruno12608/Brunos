@@ -46,28 +46,64 @@ interface DesktopTvService {
 const DESKTOP_TV_SERVICES: DesktopTvService[] = [
   {
     id: 'vtm-live',
-    name: 'VTM GO Live',
+    name: 'VTM Live',
     network: 'VTM GO',
-    subtitle: 'Full VTM live stream & VTM Nieuws (sign in once)',
+    subtitle: 'Direct VTM live stream & VTM Nieuws (sign in once)',
     url: 'https://www.vtmgo.be/vtmgo/live-kijken/vtm',
     tone: ['#1E2232', '#090B12'],
     monogram: 'VTM',
   },
   {
-    id: 'vtm-home',
-    name: 'VTM GO Hub',
+    id: 'vtm2-live',
+    name: 'VTM 2 Live',
     network: 'VTM GO',
-    subtitle: 'Browse VTM, VTM 2, VTM 3, VTM 4 & news replays',
-    url: 'https://www.vtmgo.be/vtmgo',
-    tone: ['#181D2B', '#080A10'],
-    monogram: 'GO',
+    subtitle: 'Direct VTM 2 live broadcast stream',
+    url: 'https://www.vtmgo.be/vtmgo/live-kijken/vtm2',
+    tone: ['#182330', '#080C12'],
+    monogram: '2',
+  },
+  {
+    id: 'vtm3-live',
+    name: 'VTM 3 Live',
+    network: 'VTM GO',
+    subtitle: 'Direct VTM 3 live movies & series stream',
+    url: 'https://www.vtmgo.be/vtmgo/live-kijken/vtm3',
+    tone: ['#231C30', '#0A0812'],
+    monogram: '3',
+  },
+  {
+    id: 'vtm4-live',
+    name: 'VTM 4 Live',
+    network: 'VTM GO',
+    subtitle: 'Direct VTM 4 live action & entertainment stream',
+    url: 'https://www.vtmgo.be/vtmgo/live-kijken/vtm4',
+    tone: ['#2A1E1B', '#0D0908'],
+    monogram: '4',
+  },
+  {
+    id: 'vtm-gold-live',
+    name: 'VTM Gold Live',
+    network: 'VTM GO',
+    subtitle: 'Direct VTM Gold live classics stream',
+    url: 'https://www.vtmgo.be/vtmgo/live-kijken/vtm-gold',
+    tone: ['#2B2415', '#0D0B07'],
+    monogram: 'G',
+  },
+  {
+    id: 'vrt-nws',
+    name: 'VRT NWS Live',
+    network: 'VRT MAX',
+    subtitle: 'Direct live news bulletins & press briefings',
+    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt-nws/',
+    tone: ['#2B181C', '#0D080A'],
+    monogram: 'NWS',
   },
   {
     id: 'vrt-1',
     name: 'VRT 1 Live',
     network: 'VRT MAX',
-    subtitle: 'VRT 1 live broadcasts, news, and Belgian TV',
-    url: 'https://www.vrt.be/vrtmax/kanalen/vrt-1/',
+    subtitle: 'Direct VRT 1 live broadcasts & Journaal',
+    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt1/',
     tone: ['#15252D', '#070C0F'],
     monogram: '1',
   },
@@ -75,8 +111,8 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     id: 'vrt-canvas',
     name: 'VRT Canvas Live',
     network: 'VRT MAX',
-    subtitle: 'Documentaries, cinema, and current affairs',
-    url: 'https://www.vrt.be/vrtmax/kanalen/vrt-canvas/',
+    subtitle: 'Direct Canvas live documentaries & current affairs',
+    url: 'https://www.vrt.be/vrtmax/livestream/video/vrt-canvas/',
     tone: ['#1E222E', '#090A0F'],
     monogram: 'C',
   },
@@ -84,19 +120,19 @@ const DESKTOP_TV_SERVICES: DesktopTvService[] = [
     id: 'vrt-sporza',
     name: 'Sporza Live',
     network: 'VRT MAX',
-    subtitle: 'Live Belgian cycling, football, and sports',
-    url: 'https://www.vrt.be/vrtmax/kanalen/sporza/',
+    subtitle: 'Direct live Belgian cycling, football & sports',
+    url: 'https://www.vrt.be/vrtmax/livestream/video/sporza/',
     tone: ['#16291D', '#070E0A'],
     monogram: 'S',
   },
   {
-    id: 'vrt-nws',
-    name: 'VRT NWS Live',
+    id: 'vrt-ketnet',
+    name: 'Ketnet Live',
     network: 'VRT MAX',
-    subtitle: 'Live news bulletins and press briefings',
-    url: 'https://www.vrt.be/vrtmax/kanalen/vrt-nws/',
-    tone: ['#2B181C', '#0D080A'],
-    monogram: 'NWS',
+    subtitle: 'Direct Ketnet live broadcast stream',
+    url: 'https://www.vrt.be/vrtmax/livestream/video/ketnet/',
+    tone: ['#262314', '#0B0A06'],
+    monogram: 'K',
   },
 ];
 
@@ -338,6 +374,7 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
   const [streamCategory, setStreamCategory] = useState('Live TV');
   const [streamUrl, setStreamUrl] = useState('');
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [showChannelDrawer, setShowChannelDrawer] = useState(false);
   const [showDesktopGuide, setShowDesktopGuide] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -345,7 +382,7 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
 
   const handleOpenDesktopService = async (service: DesktopTvService) => {
     if (desktopBridge) {
-      await desktopBridge.openTvView(service.url);
+      await desktopBridge.openTvView(service.url, { theater: true });
       return;
     }
     setShowDesktopGuide(true);
@@ -620,8 +657,8 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
             </h2>
             <p className="text-xs text-[#8A93A2]">
               {desktopBridge
-                ? 'Opens natively right below Kino’s top bar and keeps your login permanently across restarts.'
-                : 'Sign in once and watch VTM GO, VTM Nieuws, and VRT MAX inside Kino Desktop (no X-Frame-Options blocking).'}
+                ? 'Opens each live stream directly inside Kino (use Full Page in the top bar if you want to browse the site).'
+                : 'Sign in once and open VTM GO, VTM Nieuws, and VRT MAX live streams directly inside Kino Desktop.'}
             </p>
           </div>
           {!desktopBridge && (
@@ -656,7 +693,7 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
           {DESKTOP_TV_SERVICES.map((svc) => (
             <button
               key={svc.id}
@@ -815,20 +852,23 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
         )}
       </section>
 
-      {/* Full-Screen Native In-Kino TV Theater Player (Zero External Links, Zero Iframes) */}
+      {/* Full-Viewport Direct Stream Player (Zero External Links, Zero Iframes) */}
       {activeChannel && (
         <div
-          className="fixed inset-0 z-50 bg-[#050608] text-[#F5F6F8] overflow-y-auto"
+          className="fixed inset-0 z-50 bg-[#050608] text-[#F5F6F8] flex flex-col overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label={`Watching ${activeChannel.name}`}
         >
-          <div className="sticky top-0 z-20 bg-[#050608]/92 backdrop-blur-xl border-b border-white/[0.08]">
-            <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-16 flex items-center justify-between gap-4">
+          <div className="shrink-0 z-20 bg-[#050608] border-b border-white/[0.08]">
+            <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-14 flex items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setActiveChannel(null)}
+                  onClick={() => {
+                    setShowChannelDrawer(false);
+                    setActiveChannel(null);
+                  }}
                   className="flex items-center gap-2 text-sm font-medium text-[#A1A8B6] hover:text-[#F5F6F8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -839,28 +879,43 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
                   <h2 className="font-display text-sm md:text-base font-semibold text-[#F5F6F8] truncate">
                     {activeChannel.name}
                   </h2>
-                  <p className="text-xs text-[#A1A8B6] truncate">{activeChannel.subtitle}</p>
+                  <p className="text-[11px] text-[#8A93A2] truncate">{activeChannel.subtitle}</p>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowChannelDrawer((v) => !v)}
+                className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-xs font-medium text-[#F5F6F8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {showChannelDrawer ? 'Hide Channels' : 'Channels'}
+              </button>
             </div>
           </div>
 
-          <div className="max-w-[1440px] mx-auto px-5 md:px-10 py-6 space-y-6 pb-14">
-            <HlsStreamPlayer url={activeChannel.url} title={activeChannel.name} />
+          <div className="relative flex-1 min-h-0 flex bg-black">
+            <div className="flex-1 min-w-0 flex items-center justify-center bg-black p-2 md:p-4">
+              <div className="w-full max-w-[1440px] max-h-full">
+                <HlsStreamPlayer url={activeChannel.url} title={activeChannel.name} />
+              </div>
+            </div>
 
-            <div className="space-y-3 pt-2">
-              <h3 className="font-display text-base md:text-lg font-semibold text-[#F5F6F8]">
-                Switch Channel
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {showChannelDrawer && (
+              <aside className="w-72 sm:w-80 shrink-0 bg-[#0A0C12] border-l border-white/[0.08] overflow-y-auto p-4 space-y-2">
+                <h3 className="font-display text-sm font-semibold text-[#F5F6F8] px-1 pb-1">
+                  Switch Channel
+                </h3>
                 {LIVE_TV_CHANNELS.map((ch) => {
                   const selected = activeChannel.url === ch.streamUrl;
                   return (
                     <button
                       key={ch.id}
                       type="button"
-                      onClick={() => handleOpenChannel(ch)}
-                      className={`text-left p-4 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                      onClick={() => {
+                        handleOpenChannel(ch);
+                        setShowChannelDrawer(false);
+                      }}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                         selected
                           ? 'bg-white/[0.12] border-white/25'
                           : 'bg-[#111319] border-white/[0.07] hover:bg-[#171A23]'
@@ -874,8 +929,8 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
                     </button>
                   );
                 })}
-              </div>
-            </div>
+              </aside>
+            )}
           </div>
         </div>
       )}

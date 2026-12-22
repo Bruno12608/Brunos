@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, RotateCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, RotateCw, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DesktopTvState } from '@/src/lib/desktop';
 import type { NavSection } from '@/src/types/media';
@@ -9,7 +9,7 @@ interface TopBarProps {
   onOpenSearch: () => void;
   solid?: boolean;
   desktopTvState?: DesktopTvState;
-  onDesktopTvAction?: (action: 'back' | 'forward' | 'reload' | 'close') => void;
+  onDesktopTvAction?: (action: 'back' | 'forward' | 'reload' | 'theater' | 'close') => void;
 }
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string }> = [
@@ -110,6 +110,24 @@ export function TopBar({
                 className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-[#F5F6F8] transition-colors cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDesktopTvAction('theater')}
+                aria-label={desktopTvState.theaterMode === false ? 'Focus stream only' : 'Show full page'}
+                className="px-2.5 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center gap-1.5 text-xs font-medium text-[#F5F6F8] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {desktopTvState.theaterMode === false ? (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Stream Only</span>
+                  </>
+                ) : (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Full Page</span>
+                  </>
+                )}
               </button>
               <button
                 type="button"

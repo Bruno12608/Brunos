@@ -116,12 +116,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleDesktopTvAction = useCallback((action: 'back' | 'forward' | 'reload' | 'close') => {
+  const handleDesktopTvAction = useCallback((action: 'back' | 'forward' | 'reload' | 'theater' | 'close') => {
     const bridge = getKinoDesktop();
     if (!bridge) return;
     if (action === 'back') bridge.goBack();
     if (action === 'forward') bridge.goForward();
     if (action === 'reload') bridge.reload();
+    if (action === 'theater') bridge.toggleTheaterMode();
     if (action === 'close') bridge.closeTvView();
   }, []);
 

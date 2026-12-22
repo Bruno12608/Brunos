@@ -1,5 +1,7 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, components } = require('electron');
 const path = require('path');
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const KINO_URL = process.env.KINO_APP_URL || 'http://localhost:3000';
 const TOP_BAR_HEIGHT = 64;
@@ -38,8 +40,269 @@ function isAllowedHost(rawUrl) {
   }
 }
 
+function isLoginOrAuthUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    return (
+      host.startsWith('login.') ||
+      pathname.includes('/login') ||
+      pathname.includes('/authorize') ||
+      pathname.includes('/signin') ||
+      pathname.includes('/auth/')
+    );
+  } catch {
+    return false;
+  }
+}
+
+const THEATER_INJECT_SCRIPT = `
+(() => {
+  const STYLE_ID = '__kino-theater-style';
+  const PLAYER_ATTR = 'data-kino-player';
+  const ANCESTOR_ATTR = 'data-kino-ancestor';
+  const MAX_WAIT_MS = 25000;
+
+  if (window.__kinoTheaterCleanup) {
+    window.__kinoTheaterCleanup();
+  }
+
+  let stopped = false;
+  let timer = null;
+  let observer = null;
+  const startedAt = Date.now();
+
+  function isVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 120 && r.height > 80;
+  }
+
+  function hasBlockingDialog() {
+    // Keep page untouched while signing in or accepting cookie consent
+    const pwd = document.querySelector('input[type="password"]');
+    if (pwd && pwd.offsetParent !== null) return true;
+
+    const consentSelectors = [
+      '#onetrust-banner-sdk',
+      '#didomi-popup',
+      '.didomi-popup-container',
+      '[id*="cookie-consent"]',
+      '[id*="sp_message_container"]',
+      'iframe[src*="sourcepoint"]',
+    ];
+    for (const sel of consentSelectors) {
+      const el = document.querySelector(sel);
+      if (el && isVisible(el)) return true;
+    }
+    return false;
+  }
+
+  function findBestVideo() {
+    const videos = Array.from(document.querySelectorAll('video'));
+    let best = null;
+    let bestScore = 0;
+    for (const v of videos) {
+      const r = v.getBoundingClientRect();
+      const area = r.width * r.height;
+      const readyBonus = v.readyState >= 1 ? 500000 : 0;
+      const playingBonus = !v.paused && v.currentTime > 0 ? 1000000 : 0;
+      const score = area + readyBonus + playingBonus;
+      if (score > bestScore && (r.width >= 100 || v.readyState >= 1)) {
+        best = v;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  function findPlayerContainer(video) {
+    const knownSelectors = [
+      '[data-testid*="player" i]',
+      '[class*="bitmovinplayer-container"]',
+      '[class*="shaka-video-container"]',
+      '[class*="jwplayer"]',
+      '[class*="video-player" i]',
+      '[class*="VideoPlayer" i]',
+      '[class*="Player_container" i]',
+      '[class*="player-container" i]',
+      '[class*="player-wrapper" i]',
+      'vrt-player',
+    ];
+    for (const sel of knownSelectors) {
+      const match = video.closest(sel);
+      if (match && match !== document.body && match !== document.documentElement) {
+        return match;
+      }
+    }
+
+    // Fall back to the tightest ancestor wrapping the video + controls
+    const vr = video.getBoundingClientRect();
+    let candidate = video.parentElement || video;
+    let cur = candidate;
+    let depth = 0;
+    while (cur && cur !== document.body && cur !== document.documentElement && depth < 6) {
+      const cr = cur.getBoundingClientRect();
+      const fitsTightly =
+        cr.width > 0 &&
+        cr.height > 0 &&
+        cr.width <= Math.max(vr.width * 1.35, vr.width + 160) &&
+        cr.height <= Math.max(vr.height * 1.45, vr.height + 160);
+      if (fitsTightly && cr.height < window.innerHeight * 0.92) {
+        candidate = cur;
+      } else {
+        break;
+      }
+      cur = cur.parentElement;
+      depth += 1;
+    }
+    return candidate;
+  }
+
+  function clearMarks() {
+    document.querySelectorAll('[' + PLAYER_ATTR + ']').forEach((el) => el.removeAttribute(PLAYER_ATTR));
+    document.querySelectorAll('[' + ANCESTOR_ATTR + ']').forEach((el) => el.removeAttribute(ANCESTOR_ATTR));
+    const oldStyle = document.getElementById(STYLE_ID);
+    if (oldStyle) oldStyle.remove();
+  }
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = \`
+      html.__kino-theater-on,
+      html.__kino-theater-on body {
+        overflow: hidden !important;
+        background: #000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      html.__kino-theater-on [\${ANCESTOR_ATTR}="1"] {
+        transform: none !important;
+        filter: none !important;
+        perspective: none !important;
+        contain: none !important;
+        overflow: visible !important;
+        z-index: auto !important;
+      }
+      html.__kino-theater-on [\${PLAYER_ATTR}="1"] {
+        position: fixed !important;
+        inset: 0 !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        max-width: 100vw !important;
+        max-height: 100vh !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        z-index: 2147483640 !important;
+        background: #000 !important;
+        border-radius: 0 !important;
+      }
+      html.__kino-theater-on [\${PLAYER_ATTR}="1"] video {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100vw !important;
+        max-height: 100vh !important;
+        object-fit: contain !important;
+        background: #000 !important;
+      }
+      html.__kino-theater-on header,
+      html.__kino-theater-on nav,
+      html.__kino-theater-on footer {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      html.__kino-theater-on [\${PLAYER_ATTR}="1"] header,
+      html.__kino-theater-on [\${PLAYER_ATTR}="1"] nav,
+      html.__kino-theater-on [\${PLAYER_ATTR}="1"] footer {
+        visibility: visible !important;
+        pointer-events: auto !important;
+      }
+    \`;
+    document.head.appendChild(style);
+  }
+
+  function applyTheater() {
+    if (stopped) return;
+    if (hasBlockingDialog()) {
+      document.documentElement.classList.remove('__kino-theater-on');
+      return;
+    }
+
+    const video = findBestVideo();
+    if (!video) {
+      if (Date.now() - startedAt > MAX_WAIT_MS) {
+        cleanup();
+      }
+      return;
+    }
+
+    const container = findPlayerContainer(video);
+    if (!container) return;
+
+    const already = container.getAttribute(PLAYER_ATTR) === '1' && document.documentElement.classList.contains('__kino-theater-on');
+    if (!already) {
+      clearMarks();
+      ensureStyle();
+      container.setAttribute(PLAYER_ATTR, '1');
+      let p = container.parentElement;
+      while (p && p !== document.documentElement) {
+        p.setAttribute(ANCESTOR_ATTR, '1');
+        p = p.parentElement;
+      }
+      document.documentElement.classList.add('__kino-theater-on');
+    }
+
+    if (video.paused && video.readyState >= 2) {
+      video.play().catch(() => {});
+    }
+  }
+
+  function cleanup() {
+    stopped = true;
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    document.documentElement.classList.remove('__kino-theater-on');
+    clearMarks();
+  }
+
+  window.__kinoTheaterCleanup = cleanup;
+
+  observer = new MutationObserver(() => {
+    if (!stopped) applyTheater();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  applyTheater();
+  timer = setInterval(applyTheater, 700);
+})();
+`;
+
+const THEATER_CLEANUP_SCRIPT = `
+if (window.__kinoTheaterCleanup) {
+  window.__kinoTheaterCleanup();
+}
+`;
+
 let mainWindow = null;
 let tvView = null;
+let tvTheaterMode = true;
 
 function layoutTvView() {
   if (!mainWindow || !tvView) return;
@@ -50,6 +313,16 @@ function layoutTvView() {
     width: Math.max(0, width),
     height: Math.max(0, height - TOP_BAR_HEIGHT),
   });
+}
+
+function applyTheaterStateToView() {
+  if (!tvView || tvView.webContents.isDestroyed()) return;
+  const currentUrl = tvView.webContents.getURL();
+  if (!tvTheaterMode || isLoginOrAuthUrl(currentUrl)) {
+    tvView.webContents.executeJavaScript(THEATER_CLEANUP_SCRIPT).catch(() => {});
+    return;
+  }
+  tvView.webContents.executeJavaScript(THEATER_INJECT_SCRIPT).catch(() => {});
 }
 
 function closeTvView() {
@@ -64,14 +337,24 @@ function closeTvView() {
   }
   tvView = null;
   if (!mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('kino:tv-state', { open: false, url: null, title: null });
+    mainWindow.webContents.send('kino:tv-state', {
+      open: false,
+      url: null,
+      title: null,
+      theaterMode: tvTheaterMode,
+    });
   }
 }
 
 function emitTvState() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (!tvView || tvView.webContents.isDestroyed()) {
-    mainWindow.webContents.send('kino:tv-state', { open: false, url: null, title: null });
+    mainWindow.webContents.send('kino:tv-state', {
+      open: false,
+      url: null,
+      title: null,
+      theaterMode: tvTheaterMode,
+    });
     return;
   }
   mainWindow.webContents.send('kino:tv-state', {
@@ -80,20 +363,26 @@ function emitTvState() {
     title: tvView.webContents.getTitle(),
     canGoBack: tvView.webContents.navigationHistory.canGoBack(),
     canGoForward: tvView.webContents.navigationHistory.canGoForward(),
+    theaterMode: tvTheaterMode,
   });
 }
 
-function openTvView(targetUrl) {
+function openTvView(targetUrl, options = {}) {
   if (!mainWindow || !isAllowedHost(targetUrl)) {
     return { ok: false, error: 'URL host is not allowed in Kino Desktop.' };
   }
 
+  tvTheaterMode = options?.theater !== false;
+
   if (!tvView) {
     const tvSession = session.fromPartition(TV_PARTITION, { cache: true });
-    // Permit DRM media playback prompts cleanly for VTM GO / VRT MAX
+    // Permit DRM media playback prompts & checks cleanly for VTM GO / VRT MAX
     tvSession.setPermissionRequestHandler((_wc, permission, callback) => {
       const allowed = permission === 'mediaKeySystem' || permission === 'fullscreen' || permission === 'media';
       callback(allowed);
+    });
+    tvSession.setPermissionCheckHandler((_wc, permission) => {
+      return permission === 'mediaKeySystem' || permission === 'fullscreen' || permission === 'media';
     });
 
     tvView = new WebContentsView({
@@ -113,8 +402,18 @@ function openTvView(targetUrl) {
       return { action: 'deny' };
     });
 
-    tvView.webContents.on('did-navigate', emitTvState);
-    tvView.webContents.on('did-navigate-in-page', emitTvState);
+    tvView.webContents.on('did-navigate', () => {
+      emitTvState();
+      applyTheaterStateToView();
+    });
+    tvView.webContents.on('did-navigate-in-page', () => {
+      emitTvState();
+      applyTheaterStateToView();
+    });
+    tvView.webContents.on('did-finish-load', () => {
+      emitTvState();
+      applyTheaterStateToView();
+    });
     tvView.webContents.on('page-title-updated', emitTvState);
 
     mainWindow.contentView.addChildView(tvView);
@@ -124,6 +423,21 @@ function openTvView(targetUrl) {
   tvView.webContents.loadURL(targetUrl);
   emitTvState();
   return { ok: true };
+}
+
+function buildLoadErrorDataUrl(failedUrl, description) {
+  const safeUrl = String(failedUrl || KINO_URL).replace(/[<>&"']/g, '');
+  const safeDesc = String(description || 'Server not reachable').replace(/[<>&"']/g, '');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Kino</title></head>
+  <body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#07080B;color:#F5F6F8;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:24px;box-sizing:border-box;">
+    <div style="max-width:480px;text-align:center;">
+      <h1 style="font-size:24px;margin:0 0 12px;">Kino server is not running</h1>
+      <p style="font-size:14px;color:#A1A8B6;line-height:1.5;margin:0 0 18px;">Start <code style="color:#F5F6F8;background:#151822;padding:2px 6px;border-radius:6px;">npm run dev</code> in your project folder, then press Reload.</p>
+      <p style="font-size:12px;color:#707887;margin:0 0 22px;">${safeUrl} — ${safeDesc}</p>
+      <button onclick="location.href='${safeUrl}'" style="background:#F5F6F8;color:#07080B;border:none;border-radius:999px;padding:10px 22px;font-weight:600;cursor:pointer;">Reload Kino</button>
+    </div>
+  </body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 function createMainWindow() {
@@ -143,6 +457,11 @@ function createMainWindow() {
     },
   });
 
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || String(validatedURL).startsWith('data:')) return;
+    mainWindow.loadURL(buildLoadErrorDataUrl(KINO_URL, errorDescription));
+  });
+
   mainWindow.on('resize', layoutTvView);
   mainWindow.on('closed', () => {
     tvView = null;
@@ -152,7 +471,7 @@ function createMainWindow() {
   mainWindow.loadURL(KINO_URL);
 }
 
-ipcMain.handle('kino:open-tv', (_event, url) => openTvView(String(url || '')));
+ipcMain.handle('kino:open-tv', (_event, url, options) => openTvView(String(url || ''), options || {}));
 ipcMain.handle('kino:close-tv', () => {
   closeTvView();
   return { ok: true };
@@ -175,8 +494,22 @@ ipcMain.handle('kino:tv-reload', () => {
   }
   return { ok: true };
 });
+ipcMain.handle('kino:tv-toggle-theater', () => {
+  tvTheaterMode = !tvTheaterMode;
+  applyTheaterStateToView();
+  emitTvState();
+  return { ok: true, theaterMode: tvTheaterMode };
+});
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (components && typeof components.whenReady === 'function') {
+    try {
+      await components.whenReady();
+      console.log('Widevine CDM ready:', components.status());
+    } catch (err) {
+      console.warn('Widevine CDM unavailable:', err?.message || err);
+    }
+  }
   createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();

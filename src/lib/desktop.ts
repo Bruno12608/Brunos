@@ -4,15 +4,17 @@ export interface DesktopTvState {
   title: string | null;
   canGoBack?: boolean;
   canGoForward?: boolean;
+  theaterMode?: boolean;
 }
 
 export interface KinoDesktopBridge {
   isDesktop: boolean;
-  openTvView: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  openTvView: (url: string, options?: { theater?: boolean }) => Promise<{ ok: boolean; error?: string }>;
   closeTvView: () => Promise<{ ok: boolean }>;
   goBack: () => Promise<{ ok: boolean }>;
   goForward: () => Promise<{ ok: boolean }>;
   reload: () => Promise<{ ok: boolean }>;
+  toggleTheaterMode: () => Promise<{ ok: boolean; theaterMode: boolean }>;
   onTvState: (callback: (state: DesktopTvState) => void) => () => void;
 }
 

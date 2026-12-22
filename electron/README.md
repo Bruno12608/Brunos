@@ -11,23 +11,26 @@ Running Kino as a desktop app lets **VTM GO**, **VRT MAX**, **VTM Nieuws**, and 
 
 1. Download or clone this project and install its dependencies:
    ```bash
-   npm install
+   npm install --legacy-peer-deps
    ```
-2. Install Electron in your local copy (we recommend the Castlabs build below if you need Widevine DRM for VTM GO / VRT MAX live video):
-   - **Standard Electron** (works immediately for non-DRM sites & sports):
+2. Install Electron in your local copy:
+   - **With Widevine DRM (required for VRT MAX & VTM GO live video)**:
      ```bash
-     npm install -D electron
+     npm uninstall electron
+     npm install -D "https://github.com/castlabs/electron-releases#v45.5.0+wvcus" --legacy-peer-deps
      ```
-   - **With Widevine DRM** (needed for VTM GO & VRT MAX encrypted live TV):
-     Use **Castlabs Electron** (`electron-releases`) and follow its EVS signing guide:
-     https://github.com/castlabs/electron-releases
+     *(On first launch, Kino Desktop automatically calls `components.whenReady()` to load the Widevine CDM.)*
+   - **Standard Electron** (non-DRM sites & sports only):
+     ```bash
+     npm install -D electron --legacy-peer-deps
+     ```
 3. Start Kino's local server in one terminal:
    ```bash
    npm run dev
    ```
 4. Launch Kino Desktop in a second terminal:
    ```bash
-   npx electron electron/main.cjs
+   npm run desktop
    ```
    To point directly at your published Kino URL instead of `localhost:3000`:
    ```bash

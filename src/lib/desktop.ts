@@ -10,6 +10,7 @@ export interface DesktopTvState {
 export interface KinoDesktopBridge {
   isDesktop: boolean;
   openTvView: (url: string, options?: { theater?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  openTvAppWindow?: (url: string) => Promise<{ ok: boolean; browser?: string; error?: string }>;
   closeTvView: () => Promise<{ ok: boolean }>;
   goBack: () => Promise<{ ok: boolean }>;
   goForward: () => Promise<{ ok: boolean }>;

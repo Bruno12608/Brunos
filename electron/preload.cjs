@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('kinoDesktop', {
   isDesktop: true,
   openTvView: (url, options) => ipcRenderer.invoke('kino:open-tv', url, options),
+  openTvAppWindow: (url) => ipcRenderer.invoke('kino:open-tv-app', url),
   closeTvView: () => ipcRenderer.invoke('kino:close-tv'),
   goBack: () => ipcRenderer.invoke('kino:tv-back'),
   goForward: () => ipcRenderer.invoke('kino:tv-forward'),

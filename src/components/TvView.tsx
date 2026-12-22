@@ -382,7 +382,11 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
 
   const handleOpenDesktopService = async (service: DesktopTvService) => {
     if (desktopBridge) {
-      await desktopBridge.openTvView(service.url, { theater: true });
+      if (desktopBridge.openTvAppWindow) {
+        await desktopBridge.openTvAppWindow(service.url);
+      } else {
+        await desktopBridge.openTvView(service.url, { theater: true });
+      }
       return;
     }
     setShowDesktopGuide(true);
@@ -657,8 +661,8 @@ export function TvView({ onWatchCustomStream }: TvViewProps) {
             </h2>
             <p className="text-xs text-[#8A93A2]">
               {desktopBridge
-                ? 'Opens each live stream directly inside Kino (use Full Page in the top bar if you want to browse the site).'
-                : 'Sign in once and open VTM GO, VTM Nieuws, and VRT MAX live streams directly inside Kino Desktop.'}
+                ? 'Opens each live stream in a borderless app window (no browser tabs) with full Widevine DRM & permanent login.'
+                : 'Sign in once and watch VTM GO, VTM Nieuws, and VRT MAX via Kino Desktop with full Widevine DRM.'}
             </p>
           </div>
           {!desktopBridge && (

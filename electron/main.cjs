@@ -1,4 +1,6 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, components } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, components, shell } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -103,17 +105,29 @@ const THEATER_INJECT_SCRIPT = `
     return false;
   }
 
+  function isVideoActuallyReady(v) {
+    if (!v || v.tagName !== 'VIDEO') return false;
+    const style = window.getComputedStyle(v);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.1) {
+      return false;
+    }
+    const r = v.getBoundingClientRect();
+    const hasRealFrames = v.videoWidth >= 160 && v.videoHeight >= 90 && v.readyState >= 2;
+    const hasRealBox = r.width >= 240 && r.height >= 135 && v.readyState >= 2;
+    return hasRealFrames && hasRealBox;
+  }
+
   function findBestVideo() {
     const videos = Array.from(document.querySelectorAll('video'));
     let best = null;
     let bestScore = 0;
     for (const v of videos) {
+      if (!isVideoActuallyReady(v)) continue;
       const r = v.getBoundingClientRect();
       const area = r.width * r.height;
-      const readyBonus = v.readyState >= 1 ? 500000 : 0;
-      const playingBonus = !v.paused && v.currentTime > 0 ? 1000000 : 0;
-      const score = area + readyBonus + playingBonus;
-      if (score > bestScore && (r.width >= 100 || v.readyState >= 1)) {
+      const playingBonus = !v.paused && v.currentTime > 0 ? 2000000 : 0;
+      const score = area + playingBonus;
+      if (score > bestScore) {
         best = v;
         bestScore = score;
       }
@@ -121,39 +135,45 @@ const THEATER_INJECT_SCRIPT = `
     return best;
   }
 
+  function isRootContainer(el) {
+    if (!el) return true;
+    const tag = el.tagName;
+    if (tag === 'HTML' || tag === 'BODY' || tag === 'MAIN') return true;
+    if (el.id === '__next' || el.id === 'root' || el.id === 'app') return true;
+    return false;
+  }
+
   function findPlayerContainer(video) {
     const knownSelectors = [
-      '[data-testid*="player" i]',
       '[class*="bitmovinplayer-container"]',
       '[class*="shaka-video-container"]',
       '[class*="jwplayer"]',
+      'vrt-player',
+      '[data-testid*="video-player" i]',
       '[class*="video-player" i]',
       '[class*="VideoPlayer" i]',
-      '[class*="Player_container" i]',
       '[class*="player-container" i]',
       '[class*="player-wrapper" i]',
-      'vrt-player',
     ];
     for (const sel of knownSelectors) {
       const match = video.closest(sel);
-      if (match && match !== document.body && match !== document.documentElement) {
+      if (match && !isRootContainer(match)) {
         return match;
       }
     }
 
-    // Fall back to the tightest ancestor wrapping the video + controls
     const vr = video.getBoundingClientRect();
-    let candidate = video.parentElement || video;
+    let candidate = !isRootContainer(video.parentElement) ? video.parentElement : video;
     let cur = candidate;
     let depth = 0;
-    while (cur && cur !== document.body && cur !== document.documentElement && depth < 6) {
+    while (cur && !isRootContainer(cur) && depth < 5) {
       const cr = cur.getBoundingClientRect();
       const fitsTightly =
         cr.width > 0 &&
         cr.height > 0 &&
-        cr.width <= Math.max(vr.width * 1.35, vr.width + 160) &&
-        cr.height <= Math.max(vr.height * 1.45, vr.height + 160);
-      if (fitsTightly && cr.height < window.innerHeight * 0.92) {
+        cr.width <= Math.max(vr.width * 1.25, vr.width + 120) &&
+        cr.height <= Math.max(vr.height * 1.35, vr.height + 120);
+      if (fitsTightly && cr.height < window.innerHeight * 0.9) {
         candidate = cur;
       } else {
         break;
@@ -215,18 +235,8 @@ const THEATER_INJECT_SCRIPT = `
         max-height: 100vh !important;
         object-fit: contain !important;
         background: #000 !important;
-      }
-      html.__kino-theater-on header,
-      html.__kino-theater-on nav,
-      html.__kino-theater-on footer {
-        visibility: hidden !important;
-        pointer-events: none !important;
-      }
-      html.__kino-theater-on [\${PLAYER_ATTR}="1"] header,
-      html.__kino-theater-on [\${PLAYER_ATTR}="1"] nav,
-      html.__kino-theater-on [\${PLAYER_ATTR}="1"] footer {
         visibility: visible !important;
-        pointer-events: auto !important;
+        opacity: 1 !important;
       }
     \`;
     document.head.appendChild(style);
@@ -236,11 +246,15 @@ const THEATER_INJECT_SCRIPT = `
     if (stopped) return;
     if (hasBlockingDialog()) {
       document.documentElement.classList.remove('__kino-theater-on');
+      clearMarks();
       return;
     }
 
     const video = findBestVideo();
     if (!video) {
+      // Never leave a black overlay active when no live video is actually rendering
+      document.documentElement.classList.remove('__kino-theater-on');
+      clearMarks();
       if (Date.now() - startedAt > MAX_WAIT_MS) {
         cleanup();
       }
@@ -248,9 +262,15 @@ const THEATER_INJECT_SCRIPT = `
     }
 
     const container = findPlayerContainer(video);
-    if (!container) return;
+    if (!container || isRootContainer(container)) {
+      document.documentElement.classList.remove('__kino-theater-on');
+      clearMarks();
+      return;
+    }
 
-    const already = container.getAttribute(PLAYER_ATTR) === '1' && document.documentElement.classList.contains('__kino-theater-on');
+    const already =
+      container.getAttribute(PLAYER_ATTR) === '1' &&
+      document.documentElement.classList.contains('__kino-theater-on');
     if (!already) {
       clearMarks();
       ensureStyle();
@@ -376,6 +396,16 @@ function openTvView(targetUrl, options = {}) {
 
   if (!tvView) {
     const tvSession = session.fromPartition(TV_PARTITION, { cache: true });
+    // Present the underlying Chromium User-Agent without Electron/app tokens so DPG Media login pages load cleanly
+    const cleanUserAgent = tvSession
+      .getUserAgent()
+      .replace(/\s+(?:Electron|react-example|Kino)\/\S+/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (cleanUserAgent) {
+      tvSession.setUserAgent(cleanUserAgent);
+    }
+
     // Permit DRM media playback prompts & checks cleanly for VTM GO / VRT MAX
     tvSession.setPermissionRequestHandler((_wc, permission, callback) => {
       const allowed = permission === 'mediaKeySystem' || permission === 'fullscreen' || permission === 'media';
@@ -393,6 +423,9 @@ function openTvView(targetUrl, options = {}) {
         sandbox: true,
       },
     });
+    if (cleanUserAgent) {
+      tvView.webContents.setUserAgent(cleanUserAgent);
+    }
 
     // Block untrusted popup spam inside the embedded TV view
     tvView.webContents.setWindowOpenHandler(({ url }) => {
@@ -471,7 +504,80 @@ function createMainWindow() {
   mainWindow.loadURL(KINO_URL);
 }
 
+function findSystemChromiumBrowser() {
+  const candidates =
+    process.platform === 'darwin'
+      ? [
+          { name: 'Google Chrome', bin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+          { name: 'Brave Browser', bin: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' },
+          { name: 'Microsoft Edge', bin: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+          { name: 'Chromium', bin: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
+        ]
+      : process.platform === 'win32'
+        ? [
+            { name: 'Google Chrome', bin: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
+            { name: 'Google Chrome', bin: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe' },
+            { name: 'Microsoft Edge', bin: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
+            { name: 'Brave Browser', bin: 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe' },
+          ]
+        : [
+            { name: 'Google Chrome', bin: '/usr/bin/google-chrome' },
+            { name: 'Chromium', bin: '/usr/bin/chromium' },
+            { name: 'Chromium', bin: '/usr/bin/chromium-browser' },
+            { name: 'Brave Browser', bin: '/usr/bin/brave-browser' },
+          ];
+
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c.bin)) return c;
+    } catch {
+      // Skip inaccessible candidate
+    }
+  }
+  return null;
+}
+
+function openDrmAppWindow(targetUrl) {
+  if (!isAllowedHost(targetUrl)) {
+    return { ok: false, error: 'URL host is not allowed in Kino Desktop.' };
+  }
+
+  const browser = findSystemChromiumBrowser();
+  if (!browser) {
+    shell.openExternal(targetUrl);
+    return {
+      ok: true,
+      browser: 'default browser',
+    };
+  }
+
+  const profileDir = path.join(app.getPath('userData'), 'kino-tv-browser-profile');
+  try {
+    fs.mkdirSync(profileDir, { recursive: true });
+  } catch {
+    // Directory may already exist
+  }
+
+  const args = [
+    `--app=${targetUrl}`,
+    `--user-data-dir=${profileDir}`,
+    '--window-size=1280,760',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--autoplay-policy=no-user-gesture-required',
+  ];
+
+  const child = spawn(browser.bin, args, {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+
+  return { ok: true, browser: browser.name };
+}
+
 ipcMain.handle('kino:open-tv', (_event, url, options) => openTvView(String(url || ''), options || {}));
+ipcMain.handle('kino:open-tv-app', (_event, url) => openDrmAppWindow(String(url || '')));
 ipcMain.handle('kino:close-tv', () => {
   closeTvView();
   return { ok: true };
